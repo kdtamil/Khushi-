@@ -1,0 +1,240 @@
+name: Build Khushi
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Write project
+        run: |
+          mkdir -p app/src/main/java/com/khushi/ai
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+              namespace 'com.khushi.ai'
+              compileSdk 35
+              defaultConfig { applicationId 'com.khushi.ai'; minSdk 26; targetSdk 35; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+              <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
+              <application android:label="KHUSHI" android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/khushi/ai/MainActivity.java <<'EOF'
+          package com.khushi.ai;
+
+          import android.app.Activity;
+          import android.content.*;
+          import android.graphics.*;
+          import android.hardware.camera2.*;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.AlarmClock;
+          import android.speech.RecognizerIntent;
+          import android.speech.tts.TextToSpeech;
+          import android.view.*;
+          import android.widget.*;
+          import java.text.SimpleDateFormat;
+          import java.util.*;
+          import java.util.regex.*;
+
+          public class MainActivity extends Activity {
+              static final int CYAN = 0xFF00E5FF, BG = 0xFF03070D;
+              TextToSpeech tts;
+              TextView log, status;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  getWindow().setStatusBarColor(BG);
+                  getWindow().setNavigationBarColor(BG);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setGravity(Gravity.CENTER_HORIZONTAL);
+                  root.setBackgroundColor(BG);
+                  root.setFitsSystemWindows(true);
+                  root.addView(text("K.H.U.S.H.I", 34, CYAN));
+                  status = text("SYSTEM ONLINE", 13, 0xFF5C8A99);
+                  root.addView(status);
+                  Reactor core = new Reactor(this);
+                  core.setOnClickListener(v -> listen());
+                  root.addView(core, new LinearLayout.LayoutParams(-1, 0, 3));
+                  root.addView(text("TAP THE CORE AND SPEAK", 12, 0xFF5C8A99));
+                  ScrollView scroll = new ScrollView(this);
+                  log = text("> Ready, Boss.", 15, 0xFFB8F6FF);
+                  log.setGravity(Gravity.START);
+                  log.setPadding(40, 30, 40, 30);
+                  scroll.addView(log);
+                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 2));
+                  setContentView(root);
+                  tts = new TextToSpeech(this, s -> {
+                      if (s == TextToSpeech.SUCCESS) {
+                          tts.setLanguage(new Locale("en", "IN"));
+                          tts.setPitch(0.9f);
+                          say("Vanakkam Boss. Khushi online.");
+                      }
+                  });
+              }
+
+              TextView text(String s, int size, int color) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(size);
+                  t.setTextColor(color);
+                  t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                  t.setGravity(Gravity.CENTER);
+                  t.setPadding(0, 12, 0, 12);
+                  return t;
+              }
+
+              void say(String s) {
+                  log.append("\nKHUSHI: " + s);
+                  tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "k");
+              }
+
+              void listen() {
+                  tts.stop();
+                  status.setText("LISTENING...");
+                  Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+                  try {
+                      startActivityForResult(i, 1);
+                  } catch (ActivityNotFoundException e) {
+                      say("Google voice app illa Boss");
+                  }
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  status.setText("SYSTEM ONLINE");
+                  if (req != 1 || res != RESULT_OK || data == null) return;
+                  ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                  if (r == null || r.isEmpty()) return;
+                  String c = r.get(0).toLowerCase(Locale.ROOT);
+                  log.append("\n\nBOSS: " + c);
+                  run(c);
+              }
+
+              void run(String c) {
+                  if (c.contains("torch") || c.contains("light")) torch(!c.contains("off"));
+                  else if (c.contains("youtube")) open("YouTube open panren", "https://www.youtube.com");
+                  else if (c.contains("whatsapp")) open("WhatsApp open panren", "https://wa.me/");
+                  else if (c.contains("alarm")) alarm(c);
+                  else if (c.startsWith("call") || c.contains("dial")) {
+                      String n = c.replaceAll("[^0-9+]", "");
+                      start("Dialer open panren", new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + n)));
+                  } else if (c.contains("time")) say("Time " + new SimpleDateFormat("h:mm a", Locale.US).format(new Date()));
+                  else if (c.contains("battery")) {
+                      BatteryManager m = (BatteryManager) getSystemService(BATTERY_SERVICE);
+                      say("Battery " + m.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " percent");
+                  } else if (c.contains("hello") || c.contains("hi khushi")) say("Sollunga Boss");
+                  else open("Google la thedaren", "https://www.google.com/search?q=" + Uri.encode(c));
+              }
+
+              void open(String msg, String url) {
+                  start(msg, new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+              }
+
+              void start(String msg, Intent i) {
+                  try {
+                      startActivity(i);
+                      say(msg);
+                  } catch (ActivityNotFoundException e) {
+                      say("Andha app illa Boss");
+                  }
+              }
+
+              void torch(boolean on) {
+                  try {
+                      CameraManager m = (CameraManager) getSystemService(CAMERA_SERVICE);
+                      for (String id : m.getCameraIdList()) {
+                          if (Boolean.TRUE.equals(m.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE))) {
+                              m.setTorchMode(id, on);
+                              say(on ? "Torch on" : "Torch off");
+                              return;
+                          }
+                      }
+                      say("Flash illa Boss");
+                  } catch (CameraAccessException e) {
+                      say("Camera busy Boss");
+                  }
+              }
+
+              void alarm(String c) {
+                  Matcher m = Pattern.compile("(\\d{1,2})(?:[: ]?(\\d{2}))?\\s*(a\\.?m|p\\.?m)?").matcher(c);
+                  Intent i = new Intent(AlarmClock.ACTION_SET_ALARM);
+                  String msg = "Time set pannunga Boss";
+                  if (m.find()) {
+                      int h = Integer.parseInt(m.group(1));
+                      int min = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+                      if (m.group(3) != null) h = h % 12 + (m.group(3).startsWith("p") ? 12 : 0);
+                      if (h < 24 && min < 60) {
+                          i.putExtra(AlarmClock.EXTRA_HOUR, h).putExtra(AlarmClock.EXTRA_MINUTES, min);
+                          msg = String.format(Locale.US, "Alarm %d:%02d ku set panren", h, min);
+                      }
+                  }
+                  start(msg, i);
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (tts != null) tts.shutdown();
+                  super.onDestroy();
+              }
+
+              static class Reactor extends View {
+                  final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                  Reactor(Context c) { super(c); }
+
+                  @Override
+                  protected void onDraw(Canvas g) {
+                      float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) * 0.85f;
+                      long t = SystemClock.uptimeMillis();
+                      p.setStyle(Paint.Style.STROKE);
+                      p.setColor(CYAN);
+                      for (int ring = 0; ring < 3; ring++) {
+                          float s = r * (1 - ring * 0.2f);
+                          p.setStrokeWidth(ring == 1 ? 18 : 5);
+                          float a = (t / (12f + ring * 7)) % 360 * (ring == 1 ? -1 : 1);
+                          for (int k = 0; k < 3; k++) g.drawArc(x - s, y - s, x + s, y + s, a + k * 120, 80, false, p);
+                      }
+                      p.setStyle(Paint.Style.FILL);
+                      float pulse = r * (0.28f + 0.04f * (float) Math.sin(t / 300.0));
+                      p.setShadowLayer(60, 0, 0, CYAN);
+                      g.drawCircle(x, y, pulse, p);
+                      p.clearShadowLayer();
+                      p.setColor(BG);
+                      g.drawCircle(x, y, pulse * 0.55f, p);
+                      postInvalidateOnAnimation();
+                  }
+              }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Khushi-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
